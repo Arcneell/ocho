@@ -12,6 +12,8 @@
 #include "core/wifi/webInterface.h"
 #include "core/wifi/wifi_common.h"
 #include "deauther.h"
+#include "ui/screen.h"
+#include "ui/theme.h"
 #include "esp_system.h"
 #include "esp_wifi.h"
 #include "evil_portal.h"
@@ -362,13 +364,22 @@ ScanNets:
     uint32_t rescan_counter = millis();
     uint16_t count = 0;
     uint8_t channel = 0;
-    drawMainBorderWithTitle("Déluge de deauth");
+    int framesPerSec = 0;
+    auto drawFlood = [&]() {
+        ui::ActionScreen s(ui::ToolId::Wifi, "Déluge de deauth");
+        s.setHunting(true);
+        s.setContext("› émission continue");
+        s.setKeyValue(String(framesPerSec).c_str() + std::string(" trames/s"));
+        s.addLine("Canal", String(channel).c_str());
+        s.addLine("Cibles", String((int)ap_records.size()).c_str());
+        s.setHints({{"Esc", "arrêter", ui::tool(ui::ToolId::Wifi).color}});
+        s.render();
+    };
+    drawFlood();
     while (true) {
         for (const auto &record : ap_records) {
             channel = record.primary;
             wsl_bypasser_send_raw_frame(&record, record.primary, _default_target);
-            tft.setCursor(10, tftHeight - 45);
-            tft.println("Canal " + String(record.primary) + "    ");
             for (int i = 0; i < 100; i++) {
                 send_raw_frame(deauth_frame, sizeof(deauth_frame_default));
                 count += 3;
@@ -377,15 +388,10 @@ ScanNets:
             if (EscPress) break;
         }
         if (millis() - lastTime > 2000) {
-            drawMainBorderWithTitle("Deauth Flood");
-            tft.setCursor(10, tftHeight - 25);
-            tft.print("Trames :              ");
-            tft.setCursor(10, tftHeight - 25);
-            tft.println("Trames : " + String(count / 2) + "/s   ");
-            tft.setCursor(10, tftHeight - 45);
-            tft.println("Canal " + String(channel) + "    ");
+            framesPerSec = count / 2;
             count = 0;
             lastTime = millis();
+            drawFlood();
         }
         if (millis() - rescan_counter > 60000) goto ScanNets;
 
@@ -560,67 +566,31 @@ void capture_handshake(const String &tssid, const String &mac, uint8_t channel) 
         }
 
         if (needRedraw) {
-            drawMainBorderWithTitle("Capture de handshake");
-            tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-            padprintln("");
-            padprintln("SSID: " + tssid);
-            padprintln("BSSID: " + mac);
-            padprintln("Sécurité : " + encryptionTypeStr);
-
-            if (phase == CAPTURED) {
-                tft.setTextColor(TFT_GREEN, bruceConfig.bgColor);
-                padprintln("État : CAPTURÉ !");
-            } else if (hasBeacons) {
-                tft.setTextColor(TFT_YELLOW, bruceConfig.bgColor);
-                padprintln("État : " + String(phase == MONITORING ? "Surveillance…" : "Scan…"));
-            } else {
-                tft.setTextColor(TFT_YELLOW, bruceConfig.bgColor);
-                padprintln("État : attente…");
-            }
-
-            if (tftHeight > 135) {
-                tft.setTextColor(hsTracker.msg1 ? TFT_GREEN : TFT_RED, bruceConfig.bgColor);
-                padprintln("        EAPOL MSG 1: " + String(hsTracker.msg1 ? "Capturé" : "—"));
-                tft.setTextColor(hsTracker.msg2 ? TFT_GREEN : TFT_RED, bruceConfig.bgColor);
-                padprintln("        EAPOL MSG 2: " + String(hsTracker.msg2 ? "Capturé" : "—"));
-                tft.setTextColor(hsTracker.msg3 ? TFT_GREEN : TFT_RED, bruceConfig.bgColor);
-                padprintln("        EAPOL MSG 3: " + String(hsTracker.msg3 ? "Capturé" : "—"));
-                tft.setTextColor(hsTracker.msg4 ? TFT_GREEN : TFT_RED, bruceConfig.bgColor);
-                padprintln("        EAPOL MSG 4: " + String(hsTracker.msg4 ? "Capturé" : "—"));
-                tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-            } else {
-                tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-                padprint("EAPOL MSG:");
-                tft.setTextColor(hsTracker.msg1 ? TFT_GREEN : TFT_RED, bruceConfig.bgColor);
-                tft.print(" 1");
-                tft.setTextColor(hsTracker.msg2 ? TFT_GREEN : TFT_RED, bruceConfig.bgColor);
-                tft.print(" 2");
-                tft.setTextColor(hsTracker.msg3 ? TFT_GREEN : TFT_RED, bruceConfig.bgColor);
-                tft.print(" 3");
-                tft.setTextColor(hsTracker.msg4 ? TFT_GREEN : TFT_RED, bruceConfig.bgColor);
-                tft.print(" 4");
-                if (hsTracker.msg1 && hsTracker.msg2 && hsTracker.msg3 && hsTracker.msg4) {
-                    tft.setTextColor(TFT_GREEN, bruceConfig.bgColor);
-                    tft.println(" > Tout capturé");
-                } else tft.println("");
-            }
-
-            padprint("Deauth envoyés : " + String(deauthCount));
+            const int eapol = hsTracker.msg1 + hsTracker.msg2 + hsTracker.msg3 + hsTracker.msg4;
+            String etat = phase == CAPTURED ? "capturé !"
+                          : hasBeacons      ? (phase == MONITORING ? "surveillance…" : "scan…")
+                                            : "attente…";
+            unsigned long remaining = 0;
             if (phase != CAPTURED) {
-                unsigned long remaining = deauthInterval() - (millis() - autoDeauthTimer);
+                remaining = deauthInterval() - (millis() - autoDeauthTimer);
                 if (remaining > deauthInterval()) remaining = 0;
-                tft.println(", encore dans " + String(remaining / 1000) + "s  [OK]");
-            } else tft.println();
-
-            if (phase != CAPTURED) {
-                padprintln("[" + String(BTN_ALIAS) + "] pour deauth");
-            } else {
-                tft.setTextColor(TFT_GREEN, bruceConfig.bgColor);
-                padprintln("Handshake sauvé !       ");
-                tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
             }
-            tft.drawString("Esc pour quitter", 10, tftHeight - 20);
-
+            ui::ActionScreen s(ui::ToolId::Wifi, "Handshake");
+            s.setHunting(phase != CAPTURED);
+            s.setContext("› " + std::string(etat.c_str()));
+            s.setKeyValue(tssid.length() ? tssid.c_str() : "(caché)");
+            s.setKeyColor(phase == CAPTURED ? ui::col::kGreen : ui::tool(ui::ToolId::Wifi).color);
+            s.addLine("BSSID", mac.c_str());
+            s.addLine("Sécurité", encryptionTypeStr.c_str());
+            s.addLine("EAPOL", (String(eapol) + "/4  " + (hsTracker.msg1 ? "1" : "·") +
+                                (hsTracker.msg2 ? "2" : "·") + (hsTracker.msg3 ? "3" : "·") +
+                                (hsTracker.msg4 ? "4" : "·")).c_str());
+            if (phase == CAPTURED) s.addLine("Sauvé", "oui");
+            else s.addLine("Deauth", (String(deauthCount) + " · dans " + String(remaining / 1000) + "s").c_str());
+            s.setHints(phase == CAPTURED ? std::vector<ui::Hint>{{"Esc", "quitter", ui::col::kGreen}}
+                                         : std::vector<ui::Hint>{{"OK", "deauth", ui::col::kYellow},
+                                                                 {"Esc", "quitter", ui::tool(ui::ToolId::Wifi).color}});
+            s.render();
             needRedraw = false;
         }
 
@@ -830,26 +800,26 @@ void beaconAttack() {
         {"Funny SSID",
          [&]() {
              BeaconMode = 0;
-             txt = "Spamming Funny";
+             txt = "SSID rigolos";
          }                        },
         {"Ricky Roll",
          [&]() {
              BeaconMode = 1;
-             txt = "Spamming Ricky";
+             txt = "Rickroll";
          }                        },
         {"Random SSID",
          [&]() {
              BeaconMode = 2;
-             txt = "Spamming Random";
+             txt = "SSID aléatoires";
          }                        },
         {"Single SSID",
          [&]() {
              BeaconMode = 4;
-             txt = "Spamming Single";
+             txt = "SSID unique";
          }                        },
         {"Custom SSIDs", [&]() {
              BeaconMode = 3;
-             txt = "Spamming Custom";
+             txt = "SSID perso";
          }},
     };
     addOptionToMainMenu();
@@ -867,10 +837,16 @@ void beaconAttack() {
         singleSSID = keyboard("BruceBeacon", 26, "Base SSID:");
         if (singleSSID.length() == 0 || singleSSID == "\x1B") { return; }
     }
-    if (BeaconMode != 3) {
-        drawMainBorderWithTitle("WiFi : Beacon SPAM");
-        displayTextLine(txt);
-    }
+    auto drawBeacon = [&]() {
+        ui::ActionScreen s(ui::ToolId::Wifi, "Beacon SPAM");
+        s.setHunting(true);
+        s.setContext("› émission de balises");
+        s.setKeyValue(txt.c_str());
+        s.addLine("Canal", String(wifi_channel).c_str());
+        s.setHints({{"Esc", "arrêter", ui::tool(ui::ToolId::Wifi).color}});
+        s.render();
+    };
+    if (BeaconMode != 3) drawBeacon();
 
     while (1) {
         if (BeaconMode == 0) {
@@ -901,7 +877,7 @@ void beaconAttack() {
                 beaconFile = file.readString();
                 beaconFile.replace("\r\n", "\n");
                 tft.drawPixel(0, 0, 0);
-                drawMainBorderWithTitle("WiFi : Beacon SPAM");
+                drawBeacon();
                 displayTextLine(txt);
             }
 

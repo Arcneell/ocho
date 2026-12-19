@@ -13,6 +13,8 @@
 #include "core/display.h"
 #include "core/mykeyboard.h"
 #include "core/sd_functions.h"
+#include "ui/screen.h"
+#include "ui/theme.h"
 #include "ocho/ocho_service.h"
 #include <SD.h>
 #include <globals.h>
@@ -597,45 +599,21 @@ static String mj_formatAddr(const MjTarget &t) {
 // ══════════════════════════════════════════════════════════════════
 
 static void mj_drawScanScreen(uint8_t currentCh, bool initial) {
-    int contentY = BORDER_PAD_Y + FM * LH + 4; // Below title
-    int footerH = FP * LH + 4;
-    int listY = contentY + 14; // Below status line
-    int listH = tftHeight - listY - footerH - 6;
-
-    if (initial) { drawMainBorderWithTitle("SCAN MOUSEJACK"); }
-
-    // Status line (below title, inside border)
-    tft.setTextSize(FP);
-    int rowH = LH * FP + 4;
-    tft.fillRect(7, contentY, tftWidth - 14, rowH, bruceConfig.bgColor);
-    tft.setTextColor(TFT_GREEN, bruceConfig.bgColor);
-    char statusBuf[40];
-    snprintf(statusBuf, sizeof(statusBuf), "CH:%3d  Targets:%d", currentCh, mj_targetCount);
-    tft.drawCentreString(statusBuf, tftWidth / 2, contentY, 1);
-
-    // Target list
-    int maxItems = listH / rowH;
-    tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-    for (int i = 0; i < maxItems && i < mj_targetCount; i++) {
-        int y = listY + i * rowH;
-        tft.fillRect(7, y, tftWidth - 14, rowH, bruceConfig.bgColor);
-        char line[40];
-        snprintf(
-            line,
-            sizeof(line),
-            "[%s] %s ch%d",
-            mj_getTypeLabel(mj_targets[i].type),
-            mj_formatAddr(mj_targets[i]).c_str(),
-            mj_targets[i].channel
-        );
-        tft.drawString(line, 12, y, 1);
+    (void)initial;
+    const uint16_t nrfCol = ui::tool(ui::ToolId::Nrf24).color;
+    ui::ActionScreen s(ui::ToolId::Nrf24, "Scan MouseJack");
+    s.setHunting(true);
+    char ctx[24];
+    snprintf(ctx, sizeof(ctx), "› canal %d", currentCh);
+    s.setContext(ctx);
+    s.setKeyValue((String(mj_targetCount) + " cibles").c_str());
+    for (int i = 0; i < mj_targetCount && i < 4; i++) {
+        char val[40];
+        snprintf(val, sizeof(val), "%s ch%d", mj_formatAddr(mj_targets[i]).c_str(), mj_targets[i].channel);
+        s.addLine(String(mj_getTypeLabel(mj_targets[i].type)).c_str(), val);
     }
-
-    // Footer (inside border)
-    int footerY = tftHeight - BORDER_PAD_X - FP * LH - 2;
-    tft.fillRect(7, footerY, tftWidth - 14, FP * LH, bruceConfig.bgColor);
-    tft.setTextColor(TFT_DARKGREY, bruceConfig.bgColor);
-    tft.drawCentreString("[Esc] arrêter", tftWidth / 2, footerY, 1);
+    s.setHints({{"Esc", "arrêter", nrfCol}});
+    s.render();
 }
 
 // ── Scanning function ───────────────────────────────────────────
@@ -749,23 +727,18 @@ static void mj_attackString(int targetIndex) {
     String text = keyboard("", 200, "Inject text:");
     if (text.length() == 0 || text == "\x1B") return;
 
-    drawMainBorderWithTitle("INJECTION");
-    tft.setTextSize(FP);
-    tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-    int cy = tftHeight * 0.35;
-    tft.drawCentreString(
-        "[" + String(mj_getTypeLabel(target.type)) + "] " + mj_formatAddr(target), tftWidth / 2, cy, 1
-    );
-    cy += LH * FP + 8;
-    tft.setTextColor(TFT_GREEN, bruceConfig.bgColor);
-    tft.drawCentreString("Envoi des frappes…", tftWidth / 2, cy, 1);
-    cy += LH * FP + 8;
-
-    // Show first 30 chars of the text
-    String preview = text.substring(0, 30);
-    if (text.length() > 30) preview += "...";
-    tft.setTextColor(TFT_YELLOW, bruceConfig.bgColor);
-    tft.drawCentreString(preview, tftWidth / 2, cy, 1);
+    {
+        String preview = text.substring(0, 30);
+        if (text.length() > 30) preview += "…";
+        ui::ActionScreen s(ui::ToolId::Nrf24, "Injection");
+        s.setHunting(true);
+        s.setContext(std::string("› ") + String(mj_getTypeLabel(target.type)).c_str());
+        s.setKeyValue("Envoi des frappes…");
+        s.addLine("Cible", mj_formatAddr(target).c_str());
+        s.addLine("Texte", preview.c_str());
+        s.setHints({});
+        s.render();
+    }
 
     if (!mj_validateNrfMode()) return;
 
@@ -806,23 +779,18 @@ static void mj_attackDucky(int targetIndex) {
     String filepath = loopSD(*fs, true, ".txt");
     if (filepath.length() == 0) return;
 
-    drawMainBorderWithTitle("DUCKYSCRIPT");
-    tft.setTextSize(FP);
-    tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-    int cy = tftHeight * 0.35;
-    tft.drawCentreString(
-        "[" + String(mj_getTypeLabel(target.type)) + "] " + mj_formatAddr(target), tftWidth / 2, cy, 1
-    );
-    cy += LH * FP + 8;
-    tft.setTextColor(TFT_GREEN, bruceConfig.bgColor);
-    tft.drawCentreString("Exécution du script…", tftWidth / 2, cy, 1);
-    cy += LH * FP + 8;
-
-    // Show filename
-    int lastSlash = filepath.lastIndexOf('/');
-    String fname = (lastSlash >= 0) ? filepath.substring(lastSlash + 1) : filepath;
-    tft.setTextColor(TFT_YELLOW, bruceConfig.bgColor);
-    tft.drawCentreString(fname, tftWidth / 2, cy, 1);
+    {
+        int lastSlash = filepath.lastIndexOf('/');
+        String fname = (lastSlash >= 0) ? filepath.substring(lastSlash + 1) : filepath;
+        ui::ActionScreen s(ui::ToolId::Nrf24, "DuckyScript");
+        s.setHunting(true);
+        s.setContext(std::string("› ") + String(mj_getTypeLabel(target.type)).c_str());
+        s.setKeyValue("Exécution du script…");
+        s.addLine("Cible", mj_formatAddr(target).c_str());
+        s.addLine("Fichier", fname.c_str());
+        s.setHints({});
+        s.render();
+    }
 
     if (!mj_validateNrfMode()) return;
 

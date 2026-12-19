@@ -7,6 +7,8 @@
 #include "ARPSpoofer.h"
 #include "Arduino.h"
 #include "core/display.h"
+#include "ui/screen.h"
+#include "ui/theme.h"
 #include "core/mykeyboard.h"
 #include "core/net_utils.h"
 #include "core/utils.h"
@@ -74,28 +76,26 @@ void ARPSpoofer::setup(const Host &host, IPAddress gateway) {
     // TODO: Use toBytes helper
     for (int i = 0; i < 4; i++) gatewayIP[i] = gateway[i];
 
-    drawMainBorderWithTitle("ARP Spoofing");
-    padprintln("");
-    padprintln("Single Target Attack.");
-
-    if (mitm) {
-        tft.setTextSize(FP);
-        // padprintln("Man in The middle Activated");
-        // padprintln("/BrucePCAP/ARP_session_" + String(nf) + ".pcap");
-        Serial.println("Still in development");
-    }
-    padprintln("Tgt:" + host.mac);
-    padprintln("Tgt: " + ipToString(victimIP));
-    padprintln("GTW:" + macToString(gatewayMAC));
-    padprintln("");
-    padprintln("Press Any key to STOP.");
+    if (mitm) { Serial.println("Still in development"); }
 
     loop();
 }
 
 void ARPSpoofer::loop() {
+    auto drawStatus = [&](int count) {
+        ui::ActionScreen s(ui::ToolId::Wifi, "Usurpation ARP");
+        s.setHunting(true);
+        s.setContext("› cible unique");
+        s.setKeyValue((String(count) + " paquets").c_str());
+        s.addLine("Cible", ipToString(victimIP).c_str());
+        s.addLine("MAC", macToString(victimMAC).c_str());
+        s.addLine("Passerelle", macToString(gatewayMAC).c_str());
+        s.setHints({{"touche", "arrêter", ui::tool(ui::ToolId::Wifi).color}});
+        s.render();
+    };
     long tmp = 0;
     int count = 0;
+    drawStatus(0);
     while (!check(AnyKeyPress)) {
         if (tmp + 2000 < millis()) { // sends frames every 2 seconds
             // Sends false ARP response data to the victim (Gataway IP now sas our MAC Address)
@@ -105,7 +105,7 @@ void ARPSpoofer::loop() {
             sendARPPacket(gatewayIP, gatewayMAC, victimIP, myMAC, pcapFile);
             tmp = millis();
             count++;
-            tft.drawRightString("Spoofed " + String(count) + " times", tftWidth - 12, tftHeight - 16, 1);
+            drawStatus(count);
         }
         vTaskDelay(pdMS_TO_TICKS(1));
     }

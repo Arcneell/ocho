@@ -26,6 +26,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 #include "wifi_recover.h"
+#include "ui/screen.h"
+#include "ui/theme.h"
 
 #include "core/display.h"
 #include "core/menu_items/WifiMenu.h"
@@ -934,8 +936,6 @@ void wifi_crack_handshake(const String &wordlist_path, const String &pcap_path) 
     setCpuFrequencyMhz(240);
 
     resetTftDisplay();
-    drawMainBorderWithTitle("Récupération de mot de passe WiFi", true);
-    padprintln("");
 
     FS *fs = nullptr;
     if (!getFsStorage(fs)) {
@@ -952,19 +952,7 @@ void wifi_crack_handshake(const String &wordlist_path, const String &pcap_path) 
         return;
     }
 
-    padprintf("SSID: %s\n", hs.ssid[0] ? hs.ssid : "(not found)");
-    padprintf(
-        "AP: %02X:%02X:%02X:%02X:%02X:%02X\n",
-        hs.ap_mac[0],
-        hs.ap_mac[1],
-        hs.ap_mac[2],
-        hs.ap_mac[3],
-        hs.ap_mac[4],
-        hs.ap_mac[5]
-    );
-
     if (hs.ssid[0] == '\0') {
-        padprintln("SSID absent du PCAP");
         String ssid = keyboard("", 32, "Enter SSID:");
         if (ssid.length() == 0 || ssid == "\x1B") {
             setCpuFrequencyMhz(CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ);
@@ -972,10 +960,6 @@ void wifi_crack_handshake(const String &wordlist_path, const String &pcap_path) 
             return;
         }
         strncpy(hs.ssid, ssid.c_str(), sizeof(hs.ssid) - 1);
-        resetTftDisplay();
-        drawMainBorderWithTitle("Récupération de mot de passe WiFi", true);
-        padprintln("");
-        padprintf("SSID: %s\n", hs.ssid);
     }
 
     File wf = fs->open(wordlist_path, FILE_READ);
@@ -1021,9 +1005,29 @@ void wifi_crack_handshake(const String &wordlist_path, const String &pcap_path) 
         0 // core 0
     );
 
-    padprintln("Récupération…");
-    padprintln("(OK pour annuler)");
-    padprintln("");
+    char apbuf[18];
+    snprintf(
+        apbuf, sizeof(apbuf), "%02X:%02X:%02X:%02X:%02X:%02X", hs.ap_mac[0], hs.ap_mac[1], hs.ap_mac[2],
+        hs.ap_mac[3], hs.ap_mac[4], hs.ap_mac[5]
+    );
+    const uint16_t wifiCol = ui::tool(ui::ToolId::Wifi).color;
+    auto drawProgress = [&](const char *status, uint32_t attempts, double rate, double elapsed) {
+        ui::ActionScreen s(ui::ToolId::Wifi, "Récupération WiFi");
+        s.setHunting(true);
+        s.setContext(std::string("› ") + status);
+        char buf[24];
+        snprintf(buf, sizeof(buf), "%lu essais", (unsigned long)attempts);
+        s.setKeyValue(buf);
+        s.addLine("SSID", hs.ssid[0] ? hs.ssid : "(inconnu)");
+        s.addLine("AP", apbuf);
+        snprintf(buf, sizeof(buf), "%.1f/s", rate);
+        s.addLine("Vitesse", buf);
+        snprintf(buf, sizeof(buf), "%.1f s", elapsed);
+        s.addLine("Durée", buf);
+        s.setHints({{"OK", "annuler", wifiCol}, {"Esc", "quitter", wifiCol}});
+        s.render();
+    };
+    drawProgress("recherche…", 0, 0.0, 0.0);
 
     uint64_t start_time = now_us();
     uint64_t last_ui = start_time;
@@ -1036,8 +1040,6 @@ void wifi_crack_handshake(const String &wordlist_path, const String &pcap_path) 
         if (check(SelPress)) {
             shared.abort = true;
             g_abortRequested = true;
-            padprintln("");
-            padprintln("Annulé par l'utilisateur");
             break;
         }
 
@@ -1069,7 +1071,7 @@ void wifi_crack_handshake(const String &wordlist_path, const String &pcap_path) 
         if (now - last_ui > 1000000ULL) {
             double elapsed = (now - start_time) / 1000000.0;
             double rate = shared.attempts / (elapsed > 0 ? elapsed : 1.0);
-            padprintf("\r%lu | %.1f/s | %.1fs     ", (uint32_t)shared.attempts, rate, elapsed);
+            drawProgress("recherche…", (uint32_t)shared.attempts, rate, elapsed);
             last_ui = now;
         }
     }
@@ -1085,15 +1087,6 @@ void wifi_crack_handshake(const String &wordlist_path, const String &pcap_path) 
     wf.close();
 
     if (shared.found) {
-        resetTftDisplay();
-        drawMainBorderWithTitle("Cassage de mot de passe WiFi", true);
-        padprintln("");
-        tft.setTextColor(TFT_GREEN, bruceConfig.bgColor);
-        padprintln("MOT DE PASSE TROUVÉ !");
-        tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-        padprintln("");
-        padprintf("SSID: %s\n", hs.ssid[0] ? hs.ssid : "(not found)");
-
         String display_pw = String(shared.found_pw);
         const int MAX_DISPLAY = 28;
         if ((int)display_pw.length() > MAX_DISPLAY) {
@@ -1102,15 +1095,17 @@ void wifi_crack_handshake(const String &wordlist_path, const String &pcap_path) 
             display_pw =
                 display_pw.substring(0, 14) + "..." + display_pw.substring(display_pw.length() - tail);
         }
-        padprintf("Password: %s\n", display_pw.c_str());
-        padprintln("");
-        padprintln("Appuyez sur une touche…");
+        ui::ActionScreen s(ui::ToolId::Wifi, "Récupération WiFi");
+        s.setHunting(false);
+        s.setContext("› mot de passe trouvé");
+        s.setKeyValue(display_pw.c_str());
+        s.setKeyColor(ui::col::kGreen);
+        s.addLine("SSID", hs.ssid[0] ? hs.ssid : "(inconnu)");
+        s.setHints({{"touche", "continuer", ui::col::kGreen}});
+        s.render();
         while (!check(AnyKeyPress)) vTaskDelay(pdMS_TO_TICKS(50));
 
     } else if (!g_abortRequested) {
-        tft.setTextColor(TFT_RED, bruceConfig.bgColor);
-        padprintln("Mot de passe introuvable");
-        tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
         displayError("Aucune correspondance", true);
         vTaskDelay(pdMS_TO_TICKS(3000));
     }

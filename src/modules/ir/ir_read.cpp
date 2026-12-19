@@ -15,6 +15,8 @@
 #include "custom_ir.h"
 #include "ir_utils.h"
 #include "ocho/ocho_service.h"
+#include "ui/screen.h"
+#include "ui/theme.h"
 #include <IRrecv.h>
 #include <IRutils.h>
 #include <globals.h>
@@ -181,55 +183,72 @@ void IrRead::loop() {
 
 void IrRead::begin() {
     _read_signal = false;
-
+    _emulate_mode = false;
     display_banner();
-    if (quickloop) {
-        padprintln("Waiting for signal of button: " + String(quickButtons[button_pos]));
-        padprintln("Bouton " + String(button_pos + 1) + " of " + String(quickButtons.size()));
-    } else {
-        padprintln("Waiting for signal...");
-    }
-
-    tft.println("");
-    display_btn_options();
-
     delay(300);
 }
 
-void IrRead::cls() {
-    drawMainBorder();
-    tft.setCursor(BORDER_PAD_X, BORDER_PAD_Y);
-    tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-}
+void IrRead::cls() {}
 
 void IrRead::display_banner() {
-    cls();
-    tft.setTextSize(FM);
-    padprintln("Lecture IR");
+    ui::ActionScreen s(ui::ToolId::Ir, "Lecture IR");
+    const uint16_t irCol = ui::tool(ui::ToolId::Ir).color;
+    s.setContext(std::string("Signaux captés : ") + String(signals_read).c_str());
 
-    tft.setTextSize(FP);
-    padprintln("--------------");
-    padprintln("Signals captured: " + String(signals_read));
-    tft.println("");
-}
-
-void IrRead::display_btn_options() {
-    tft.println("");
-    tft.println("");
-    if (_emulate_mode) {
-        padprintln("[OK]   renvoyer");
-        padprintln("[Suiv.] nouveau signal");
-        padprintln("[Préc.] sauver le signal");
-    } else if (_read_signal) {
-        padprintln("[OK]   émuler le signal");
-        padprintln("[Suiv.] sauver le signal");
-        padprintln("[Préc.] abandonner");
-    } else {
-        if (quickloop) padprintln("[Suiv.] passer le bouton");
-        if (signals_read > 0) { padprintln("[OK]   sauver l'appareil"); }
+    if (!_read_signal) { // en attente d'un signal
+        s.setHunting(true);
+        if (quickloop) {
+            s.setContext(std::string("Bouton ") + String(button_pos + 1).c_str() + " / " +
+                         String((int)quickButtons.size()).c_str());
+            s.setKeyValue(quickButtons[button_pos].c_str());
+            s.addLine("État", "en attente…");
+        } else {
+            s.setKeyValue("En attente…");
+        }
+        std::vector<ui::Hint> hints;
+        if (quickloop) hints.push_back({"Suiv.", "passer", irCol});
+        if (signals_read > 0) hints.push_back({"OK", "sauver appareil", irCol});
+        hints.push_back({"Esc", "quitter", irCol});
+        s.setHints(hints);
+        s.render();
+        return;
     }
-    padprintln("[Esc]  quitter");
+
+    // signal capturé (lecture ou émulation)
+    s.setHunting(false);
+    if (raw) {
+        s.setKeyValue("Signal RAW");
+        const String preview = _captured_raw_signal.substring(0, 45);
+        s.addLine("Données", (preview + (_captured_raw_signal.length() > 45 ? "…" : "")).c_str());
+        s.addLine("Longueur", (String(raw_data_len) + " valeurs").c_str());
+    } else {
+        const String proto = getParsedProtocolName(results);
+        s.setKeyValue((proto.length() ? proto : String("UNKNOWN")).c_str());
+        s.addLine("Bits", String(results.bits).c_str());
+        s.addLine("Adresse", uint32ToString(results.address).c_str());
+        const String cmd = (results.decode_type == decode_type_t::NEC)
+                               ? uint32ToString(necCommandWithInverse(results.command))
+                               : uint32ToString(results.command);
+        s.addLine("Commande", cmd.c_str());
+    }
+
+    if (_emulate_mode) {
+        s.setKeyValue("Signal émulé !");
+        s.setKeyColor(ui::col::kGreen);
+        s.setHints({{"OK", "renvoyer", ui::col::kGreen},
+                    {"Suiv.", "nouveau", irCol},
+                    {"Préc.", "sauver", irCol},
+                    {"Esc", "quitter", irCol}});
+    } else {
+        s.setHints({{"OK", "émuler", ui::col::kYellow},
+                    {"Suiv.", "sauver", irCol},
+                    {"Préc.", "abandon", irCol},
+                    {"Esc", "quitter", irCol}});
+    }
+    s.render();
 }
+
+void IrRead::display_btn_options() {}
 
 void IrRead::read_signal() {
     if (_read_signal || !irrecv.decode(&results)) return;
@@ -238,20 +257,8 @@ void IrRead::read_signal() {
 
     raw = (results.decode_type == decode_type_t::UNKNOWN) || hasACState(results.decode_type);
 
+    _captured_raw_signal = parse_raw_signal(); // met aussi raw_data_len à jour
     display_banner();
-
-    if (!raw) {
-        String proto = getParsedProtocolName(results);
-        padprintln("Protocole : " + (proto.length() ? proto : "UNKNOWN"));
-        padprintln("Bits : " + String(results.bits));
-    }
-
-    padprint("RAW Data Captured:");
-    String raw_signal = parse_raw_signal();
-    _captured_raw_signal = raw_signal;
-    tft.println(raw_signal.substring(0, 45) + (raw_signal.length() > 45 ? "..." : ""));
-
-    display_btn_options();
     delay(500);
 }
 
@@ -293,9 +300,6 @@ void IrRead::emulate_signal() {
     }
     _emulate_mode = true;
     display_banner();
-    tft.setTextSize(FP);
-    padprintln("Signal émulé !");
-    display_btn_options();
 }
 
 void IrRead::save_signal() {

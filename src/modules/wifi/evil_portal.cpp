@@ -7,6 +7,8 @@
 #include "core/wifi/webInterface.h"
 #include "core/wifi/wifi_common.h"
 #include "esp_wifi.h"
+#include "ui/screen.h"
+#include "ui/theme.h"
 #include "wifi_atks.h"
 
 static DNSServer &sharedEvilPortalDnsServer() {
@@ -125,8 +127,11 @@ bool EvilPortal::setup() {
 
 void EvilPortal::beginAP() {
     if (!_backgroundMode) {
-        drawMainBorderWithTitle("EVIL PORTAL");
-        displayTextLine("Démarrage…");
+        ui::ActionScreen s(ui::ToolId::Wifi, "Evil Portal");
+        s.setHunting(true);
+        s.setContext("› point d'accès");
+        s.setKeyValue("Démarrage…");
+        s.render();
     }
     if (_verifyPwd) WiFi.mode(WIFI_MODE_APSTA);
     else WiFi.mode(WIFI_MODE_AP);
@@ -334,7 +339,10 @@ void EvilPortal::loop() {
                          if (fs->exists("/BruceEvilCreds")) {
                              loopSD(*fs, false, "CSV", "/BruceEvilCreds");
                          } else {
-                             displayTextLine("Aucun identifiant pour l'instant");
+                             ui::ActionScreen s(ui::ToolId::Wifi, "Evil Portal");
+                             s.setContext("› identifiants");
+                             s.setKeyValue("Aucun pour l'instant");
+                             s.render();
                              vTaskDelay(1000);
                          }
                      }
@@ -345,7 +353,11 @@ void EvilPortal::loop() {
 
             loopOptions(options);
             if (exitPortal) {
-                displayTextLine("Arrêt…");
+                {
+                    ui::ActionScreen s(ui::ToolId::Wifi, "Evil Portal");
+                    s.setKeyValue("Arrêt…");
+                    s.render();
+                }
                 vTaskDelay(100 / portTICK_PERIOD_MS);
 
                 webServer.end();
@@ -427,72 +439,42 @@ void EvilPortal::checkAndExtendDuration() {
 }
 
 void EvilPortal::drawScreen() {
-    drawMainBorderWithTitle("EVIL PORTAL");
+    const uint16_t wifiCol = ui::tool(ui::ToolId::Wifi).color;
+    ui::ActionScreen s(ui::ToolId::Wifi, "Evil Portal");
+    s.setHunting(true);
 
-    String subtitle = "AP: " + apName.substring(0, 30);
-    if (apName.length() > 30) subtitle += "...";
-    printSubtitle(subtitle);
+    String ap = apName.substring(0, 30);
+    if (apName.length() > 30) ap += "…";
+    s.setContext(std::string("› AP : ") + ap.c_str());
+    s.setKeyValue((String(totalCapturedCredentials) + (_verifyPwd ? " tentatives" : " victimes")).c_str());
 
-    String apIp = WiFi.softAPIP().toString();
-    padprintln("");
-    if (bruceConfig.evilPortalEndpoints.showEndpoints) {
-        if (bruceConfig.evilPortalEndpoints.allowGetCreds) {
-            padprintln("-> " + apIp + bruceConfig.evilPortalEndpoints.getCredsEndpoint + " -> get creds");
-        } else {
-            padprintln("-> accès identifiants désactivé");
-        }
-        if (bruceConfig.evilPortalEndpoints.allowSetSsid) {
-            padprintln("-> " + apIp + bruceConfig.evilPortalEndpoints.setSsidEndpoint + " -> set ssid");
-        } else {
-            padprintln("-> changement SSID désactivé");
-        }
-    } else {
-        padprintln("Points d'accès masqués");
-    }
-    padprintln("");
-
-    padprintln("Portail captif : ACTIF");
-    padprintln("Notifications : ACTIVÉES");
-
-    if (!_verifyPwd) {
-        padprint("Victims: " + String(totalCapturedCredentials));
-    } else {
-        padprint("Attempt: " + String(totalCapturedCredentials));
-    }
-    String passMode = "";
+    String passMode;
     switch (bruceConfig.evilPortalPasswordMode) {
-        case FULL_PASSWORD: passMode = "Full"; break;
+        case FULL_PASSWORD: passMode = "Complet"; break;
         case FIRST_LAST_CHAR: passMode = "p******d"; break;
-        case HIDE_PASSWORD: passMode = "*hidden*"; break;
-        case SAVE_LENGTH: passMode = "Length only"; break;
+        case HIDE_PASSWORD: passMode = "masqué"; break;
+        case SAVE_LENGTH: passMode = "Longueur"; break;
     }
-    padprintln("Mode mot de passe : " + passMode);
-    printLastCapturedCredential();
-    printDeauthStatus();
+    s.addLine("Portail", "actif");
+    s.addLine("Mode mdp", passMode.c_str());
+    s.addLine("Deauth", (!_deauth || isDeauthHeld) ? "arrêté" : "actif");
+    if (lastCred.length()) {
+        String c = lastCred;
+        c.replace("\n", " ");
+        c.trim();
+        s.addLine("Dernier", c.c_str());
+    }
+
+    std::vector<ui::Hint> hints;
+    if (_deauth) hints.push_back({"OK", "deauth", wifiCol});
+    hints.push_back({"Esc", "menu", wifiCol});
+    s.setHints(hints);
+    s.render();
 }
 
-void EvilPortal::printLastCapturedCredential() {
-    while (lastCred.length()) {
-        int newlineIndex = lastCred.indexOf('\n');
-        if (newlineIndex > -1) {
-            padprintln(lastCred.substring(0, newlineIndex));
-            lastCred.remove(0, newlineIndex + 1);
-        } else {
-            padprint(lastCred);
-            lastCred = "";
-        }
-    }
-}
+void EvilPortal::printLastCapturedCredential() {}
 
-void EvilPortal::printDeauthStatus() {
-    if (!_deauth || isDeauthHeld) {
-        printFootnote("Deauth OFF");
-    } else {
-        tft.setTextColor(TFT_RED);
-        printFootnote("Deauth ON");
-        tft.setTextColor(bruceConfig.priColor);
-    }
-}
+void EvilPortal::printDeauthStatus() {}
 
 void EvilPortal::loadCustomHtml() {
     getFsStorage(fsHtmlFile);
