@@ -104,15 +104,15 @@ void pvWifiHandshake() {
         const int got = e > 8 ? 4 : e / 2; // messages trickle in
         ActionScreen s(ToolId::Wifi, "Handshake");
         s.setHunting(got < 4);
-        s.setContext(got < 4 ? "âº surveillanceâ¦" : "âº capturÃ© !");
+        s.setContext(got < 4 ? "› surveillance…" : "› capturé !");
         s.setKeyValue("Livebox-8F2A");
         s.setKeyColor(got < 4 ? tool(ToolId::Wifi).color : col::kGreen);
         s.addLine("BSSID", "A4:2B:8C:1D:7E:F0");
-        s.addLine("SÃ©curitÃ©", "WPA2");
+        s.addLine("Sécurité", "WPA2");
         char eap[16];
-        snprintf(eap, sizeof(eap), "%d/4  %s%s%s%s", got, got>0?"1":"Â·", got>1?"2":"Â·", got>2?"3":"Â·", got>3?"4":"Â·");
+        snprintf(eap, sizeof(eap), "%d/4  %s%s%s%s", got, got>0?"1":"·", got>1?"2":"·", got>2?"3":"·", got>3?"4":"·");
         s.addLine("EAPOL", eap);
-        s.addLine(got<4?"Deauth":"SauvÃ©", got<4 ? (String((int)e*3) + " Â· dans 2s").c_str() : "oui");
+        s.addLine(got<4?"Deauth":"Sauvé", got<4 ? (String((int)e*3) + " · dans 2s").c_str() : "oui");
         s.setHints(got<4 ? std::vector<Hint>{{"OK","deauth",col::kYellow},{"Esc","quitter",tool(ToolId::Wifi).color}}
                          : std::vector<Hint>{{"Esc","quitter",col::kGreen}});
         s.render();
@@ -125,13 +125,13 @@ void pvWifiDeauth() {
     check(AnyKeyPress);
     while (!check(AnyKeyPress)) {
         const float t = (millis() - start) / 1000.0f;
-        ActionScreen s(ToolId::Wifi, "DÃ©luge de deauth");
+        ActionScreen s(ToolId::Wifi, "Déluge de deauth");
         s.setHunting(true);
-        s.setContext("âº Ã©mission continue");
+        s.setContext("› émission continue");
         s.setKeyValue((String((int)(1400 + 300 * sinf(t))) + " trames/s").c_str());
         s.addLine("Canal", String(1 + ((int)t % 11)).c_str());
         s.addLine("Cibles", "6");
-        s.setHints({{"Esc", "arrÃªter", tool(ToolId::Wifi).color}});
+        s.setHints({{"Esc", "arrêter", tool(ToolId::Wifi).color}});
         s.render();
         vTaskDelay(pdMS_TO_TICKS(300));
     }
@@ -142,10 +142,10 @@ void pvWifiBeacon() {
     while (!check(AnyKeyPress)) {
         ActionScreen s(ToolId::Wifi, "Beacon SPAM");
         s.setHunting(true);
-        s.setContext("âº Ã©mission de balises");
+        s.setContext("› émission de balises");
         s.setKeyValue("SSID rigolos");
         s.addLine("Canal", String(1 + ((millis() / 500) % 11)).c_str());
-        s.setHints({{"Esc", "arrÃªter", tool(ToolId::Wifi).color}});
+        s.setHints({{"Esc", "arrêter", tool(ToolId::Wifi).color}});
         s.render();
         vTaskDelay(pdMS_TO_TICKS(300));
     }
