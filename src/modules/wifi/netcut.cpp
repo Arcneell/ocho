@@ -7,6 +7,8 @@
 
 #include "netcut.h"
 #include "core/mykeyboard.h"
+#include "ui/screen.h"
+#include "ui/theme.h"
 #include "esp_netif.h"
 #include "esp_netif_net_stack.h"
 #include "esp_private/wifi.h"
@@ -265,12 +267,22 @@ int netcutScanDevices() {
     uint32_t broadcast = network | ~mask_he;
     uint32_t totalHosts = broadcast - network - 1;
 
-    drawMainBorderWithTitle("Scan NetCut");
-    padprintln("");
-    padprintln("Scan du réseau…");
-    padprintln("SSID: " + WiFi.SSID());
-    padprintln("GW: " + IPAddress(ip_info.gw.addr).toString());
-    padprintln("");
+    const uint16_t wifiCol = ui::tool(ui::ToolId::Wifi).color;
+    const String gwStr = IPAddress(ip_info.gw.addr).toString();
+    auto drawScan = [&](uint32_t scanned, uint32_t total, int found) {
+        ui::ActionScreen s(ui::ToolId::Wifi, "Scan NetCut");
+        s.setHunting(true);
+        s.setContext("› scan du réseau");
+        char kv[24];
+        snprintf(kv, sizeof(kv), "%lu / %lu", (unsigned long)scanned, (unsigned long)total);
+        s.setKeyValue(kv);
+        s.addLine("SSID", WiFi.SSID().c_str());
+        s.addLine("Passerelle", gwStr.c_str());
+        s.addLine("Trouvés", String(found).c_str());
+        s.setHints({{"Esc", "arrêter", wifiCol}});
+        s.render();
+    };
+    drawScan(0, totalHosts, 0);
 
     LOCK_TCPIP_CORE();
     etharp_cleanup_netif(iface);
@@ -301,11 +313,7 @@ int netcutScanDevices() {
 
         if (millis() - lastUIUpdate > 400) {
             lastUIUpdate = millis();
-            displayRedStripe(
-                String(hostsScanned) + "/" + String(totalHosts) + " | Found: " + String(s_deviceCount),
-                getComplementaryColor2(bruceConfig.priColor),
-                bruceConfig.priColor
-            );
+            drawScan(hostsScanned, totalHosts, s_deviceCount);
         }
 
         if (check(EscPress)) break;
@@ -475,12 +483,14 @@ static void _activeLoop() {
     unsigned long lastScanStep = 0;
     int scanTableCount = 0;
 
-    drawMainBorderWithTitle("NETCUT ACTIF");
-    padprintln("");
-    padprintln("Attaque en cours…");
-    padprintln("Cibles : " + String(countActive()));
-    padprintln("");
-    padprintln("Esc pour ARRÊTER");
+    {
+        ui::ActionScreen s(ui::ToolId::Wifi, "NetCut actif");
+        s.setHunting(true);
+        s.setContext("› attaque ARP en cours");
+        s.setKeyValue((String(countActive()) + " cibles").c_str());
+        s.setHints({{"Esc", "arrêter", ui::tool(ui::ToolId::Wifi).color}});
+        s.render();
+    }
 
     // Install L2 Bridge Hook
     struct netif *hook_iface = _getStaNetif();
@@ -793,16 +803,12 @@ static void _deviceActionMenu(int idx) {
 
         options.push_back({"Info", [idx]() {
                                NetCutDevice &d = s_devices[idx];
-                               drawMainBorderWithTitle("Infos appareil");
-                               padprintln("");
-                               padprintln("IP:  " + d.ip.toString());
-                               padprintln("MAC: " + d.macStr);
-                               padprintln("VIP: " + String(d.isVip ? "Yes" : "No"));
-                               padprintln("Coupé : " + String(d.isCut ? "Yes" : "No"));
-                               padprintln("Troll : " + String(d.isTroll ? "Yes" : "No"));
-                               padprintln("");
-                               padprintln("Appuyez sur une touche…");
-                               while (!check(AnyKeyPress)) vTaskDelay(pdMS_TO_TICKS(100));
+                               String body = "IP : " + d.ip.toString() + "\n\n";
+                               body += "MAC : " + d.macStr + "\n\n";
+                               body += "VIP : " + String(d.isVip ? "oui" : "non") + "\n\n";
+                               body += "Coupé : " + String(d.isCut ? "oui" : "non") + "\n\n";
+                               body += "Troll : " + String(d.isTroll ? "oui" : "non");
+                               ui::showInfo(ui::ToolId::Wifi, "Infos appareil", body.c_str());
                            }});
 
         options.push_back({"<< Back", [&stayInMenu]() { stayInMenu = false; }});
@@ -825,9 +831,13 @@ void netcutMenu() {
     }
 
     // Scan
-    drawMainBorderWithTitle("NetCut ARP");
-    padprintln("");
-    padprintln("Démarrage du scan ARP…");
+    {
+        ui::ActionScreen s(ui::ToolId::Wifi, "NetCut ARP");
+        s.setHunting(true);
+        s.setContext("› démarrage du scan ARP");
+        s.setKeyValue("Préparation…");
+        s.render();
+    }
 
     int found = netcutScanDevices();
 
