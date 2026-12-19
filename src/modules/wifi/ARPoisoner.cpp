@@ -7,6 +7,8 @@
 #include "ARPoisoner.h"
 #include "Arduino.h"
 #include "core/display.h"
+#include "ui/screen.h"
+#include "ui/theme.h"
 #include "core/mykeyboard.h"
 #include "core/net_utils.h"
 #include "core/utils.h"
@@ -58,18 +60,21 @@ void ARPoisoner::setup(IPAddress gateway) {
         gatewayIP[i] = gateway[i];
         victimIP[i] = gateway[i];
     }
-    long tmp = 0;
-    drawMainBorderWithTitle("ARP Poisoning");
-    padprintln("");
-    padprintln("Sending ARP msg to all hosts");
-    padprintln("");
-
-    padprintln("Press Any key to STOP.");
-
     loop();
 }
 
 void ARPoisoner::loop() {
+    const uint16_t wifiCol = ui::tool(ui::ToolId::Wifi).color;
+    auto drawStatus = [&](const char *status, const char *target) {
+        ui::ActionScreen s(ui::ToolId::Wifi, "Empoisonnement ARP");
+        s.setHunting(true);
+        s.setContext("› diffusion ARP");
+        s.setKeyValue(status);
+        s.addLine("Cible", target);
+        s.setHints({{"touche", "arrêter", wifiCol}});
+        s.render();
+    };
+    drawStatus("Diffusion…", "tous les hôtes");
     long tmp = 0;
     while (!check(AnyKeyPress)) {
         if (tmp + 5000 < millis()) { // sends frames every 5 seconds
@@ -91,16 +96,9 @@ void ARPoisoner::loop() {
                 sendARPPacket(gatewayIP, gatewayMAC, victimIP, victimMAC, pcapFile);
 
                 delay(10);
-                tft.drawRightString(
-                    "   " + String(victimIP[0]) + "." + String(victimIP[1]) + "." + String(victimIP[2]) +
-                        "." + String(i),
-                    tftWidth - 12,
-                    tftHeight - 16,
-                    1
-                );
             }
             tmp = millis();
-            tft.drawRightString("     Waiting...", tftWidth - 12, tftHeight - 16, 1);
+            drawStatus("Attente…", "cycle suivant 5 s");
         }
     }
     pcapFile.close();
