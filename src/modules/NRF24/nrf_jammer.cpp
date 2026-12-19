@@ -2,6 +2,8 @@
 #include "core/display.h"
 #include "core/mykeyboard.h"
 #include "nrf_common.h"
+#include "ui/screen.h"
+#include "ui/theme.h"
 #include <globals.h>
 
 static constexpr unsigned long NRF_SAFETY_TIMEOUT_MS = 30000UL;
@@ -112,8 +114,6 @@ void nrf_jammer() {
             }
         }
 
-        drawMainBorder();
-
         NRFSerial.println("RADIOS");
         vTaskDelay(50 / portTICK_PERIOD_MS);
 
@@ -142,19 +142,21 @@ void nrf_jammer() {
             }
 
             if (redraw) {
-                drawMainBorderWithTitle("BROUILLEUR NRF", false);
-                printSubtitle("NRF function Jammer");
-                padprintln("ÉTAT : " + String(NRFOnline) + " ACTIF");
-                String _modeName = String(modes[modeIndex].name) + "            ";
-                _modeName = _modeName.substring(0, 13);
-                padprintln("MODE : " + _modeName);
-                padprintln("HOP  : " + String(hopping_mode == 0 ? "Séquentiel" : "FHSS"));
-                padprintln("");
-                padprintln("> Changer de mode : Suiv./Préc.");
-                padprintln("> Saut de canal : OK");
-                padprintln("> Quitter : Esc");
+                const uint16_t nrfCol = ui::tool(ui::ToolId::Nrf24).color;
+                String modeName = String(modes[modeIndex].name);
+                modeName.trim();
+                ui::ActionScreen s(ui::ToolId::Nrf24, "Brouilleur NRF");
+                s.setHunting(true);
+                s.setContext("› brouillage actif");
+                s.setKeyValue(modeName.c_str());
+                s.addLine("État", (String(NRFOnline) + " actif").c_str());
+                s.addLine("Saut", hopping_mode == 0 ? "Séquentiel" : "FHSS");
+                s.addLine("Canaux", String((int)modes[modeIndex].count).c_str());
+                s.setHints({{"Suiv/Préc", "mode", nrfCol},
+                            {"OK", "saut de canal", nrfCol},
+                            {"Esc", "quitter", nrfCol}});
+                s.render();
 
-                tft.drawRoundRect(5, 5, tftWidth - 10, tftHeight - 10, 5, bruceConfig.priColor);
                 if ((CHECK_NRF_UART(mode)) || (CHECK_NRF_BOTH(mode))) {
                     String Mode = modes[modeIndex].name;
                     Mode.replace(" ", "");
